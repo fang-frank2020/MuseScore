@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="5.00">
+  <programVersion>5.0.0</programVersion>
+  <programRevision></programRevision>
+  <Score>
+    <eid>fZ3vpyw7wYN_U5ujt1kf4DP</eid>
+    <Division>480</Division>
+    <showInvisible>1</showInvisible>
+    <showUnprintable>1</showUnprintable>
+    <showFrames>1</showFrames>
+    <showMargins>0</showMargins>
+    <open>1</open>
+    <metaTag name="arranger"></metaTag>
+    <metaTag name="audioComUrl"></metaTag>
+    <metaTag name="composer"></metaTag>
+    <metaTag name="copyright"></metaTag>
+    <metaTag name="creationDate">2026-12-02</metaTag>
+    <metaTag name="lyricist"></metaTag>
+    <metaTag name="movementNumber"></metaTag>
+    <metaTag name="movementTitle"></metaTag>
+    <metaTag name="platform">Apple Macintosh</metaTag>
+    <metaTag name="source"></metaTag>
+    <metaTag name="sourceRevisionId"></metaTag>
+    <metaTag name="translator"></metaTag>
+    <metaTag name="workNumber"></metaTag>
+    <metaTag name="workTitle"></metaTag>
+    <Part id="1">
+      <eid>GVd4BNY2hIO_XUHRWNVdpgK</eid>
+      <Staff>
+        <eid>hwFsQqCxsUM_DZcHJQx/S+I</eid>
+        <StaffType group="pitched">
+          <name>stdNormal</name>
+          </StaffType>
+        </Staff>
+      <Instrument id="flute">
+        <trackName>Flute</trackName>
+        <instrumentId>wind.flutes.flute</instrumentId>
+        <Channel>
+          <program value="73"/>
+          <synti>Fluid</synti>
+          </Channel>
+        </Instrument>
+      </Part>
+    <Part id="2">
+      <eid>N7lrnelCIRB_0FZwIrKh+zM</eid>
+      <Staff>
+        <eid>+lJRrfi1+lC_ebblndTwE6D</eid>
+        <StaffType group="pitched">
+          <name>stdNormal</name>
+          </StaffType>
+        </Staff>
+      <Instrument id="oboe">
+        <trackName>Oboe</trackName>
+        <instrumentId>wind.reed.oboe</instrumentId>
+        <Channel>
+          <program value="68"/>
+          <synti>Fluid</synti>
+          </Channel>
+        </Instrument>
+      </Part>
+    <Staff id="1">
+      <Measure len="1/4">
+        <eid>w/T0Pn5Y8fL_H6Nc5fXmzWN</eid>
+        <voice>
+          <Clef>
+            <concertClefType>G</concertClefType>
+            <transposingClefType>G</transposingClefType>
+            <isHeader>1</isHeader>
+            <eid>aPtXn+2TPlD_5cKMyNN7RoE</eid>
+            </Clef>
+          <TimeSig>
+            <eid>9ayVwD8E1RP_jaZJjIaGK+</eid>
+            <sigN>3</sigN>
+            <sigD>4</sigD>
+            <textN>129</textN>
+            <textD>37</textD>
+            </TimeSig>
+          <Rest>
+            <eid>Ky+kltXJg0L_v1IG06RuTyP</eid>
+            <durationType>quarter</durationType>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <eid>+Kex2mJlJHF_ljvvUeHEAlF</eid>
+        <voice>
+          <Rest>
+            <eid>F2FkA4vZDHI_7y4PICmKcbF</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <eid>kQClINS/pyL_OK8lnEWhF5J</eid>
+        <voice>
+          <Rest>
+            <eid>LxfJvzstmaI_jCRkmf/oQqL</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <eid>CyN4nwnA8zG_CJkbX9WHnhL</eid>
+        <voice>
+          <Rest>
+            <eid>YxP6shhOnxI_Z1voJR4LZdK</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      </Staff>
+    <Staff id="2">
+      <Measure len="1/4">
+        <voice>
+          <Clef>
+            <concertClefType>G</concertClefType>
+            <transposingClefType>G</transposingClefType>
+            <isHeader>1</isHeader>
+            <eid>pTc2LzygoiO_DA8kEKDaavL</eid>
+            </Clef>
+          <TimeSig>
+            <eid>guIi/Sc3DYD_/c4dHc0nEeN</eid>
+            <sigN>3</sigN>
+            <sigD>4</sigD>
+            <textN>129</textN>
+            <textD>37</textD>
+            </TimeSig>
+          <Rest>
+            <eid>lCSDXuh4GoO_Y3+ZxlBlS7I</eid>
+            <durationType>quarter</durationType>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <voice>
+          <Rest>
+            <eid>c6dTcjEBePD_ud+A7W0fX/G</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <voice>
+          <Rest>
+            <eid>Go68sJANpkD_JRFIpHF8VcE</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      <Measure>
+        <voice>
+          <Rest>
+            <eid>hz6cQKfmubP_e2extHt+KkF</eid>
+            <durationType>measure</durationType>
+            <duration>3/4</duration>
+            </Rest>
+          </voice>
+        </Measure>
+      </Staff>
+    </Score>
+  </museScore>

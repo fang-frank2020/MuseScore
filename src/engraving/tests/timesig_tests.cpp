@@ -28,6 +28,8 @@
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/segment.h"
+#include "engraving/dom/staff.h"
 #include "engraving/dom/timesig.h"
 #include "engraving/editing/edittimesig.h"
 #include "engraving/editing/transaction/transaction.h"
@@ -35,6 +37,7 @@
 
 #include "utils/scorerw.h"
 #include "utils/scorecomp.h"
+#include "utils/testutils.h"
 
 using namespace mu::engraving;
 
@@ -615,4 +618,514 @@ TEST_F(Engraving_TimesigTests, deleteMMRTimeSig)
         EXPECT_FALSE(tsMeasure2 == endMeasure);
         EXPECT_EQ(tsMeasure2->timesig(), Fraction(4, 4));
     }
+}
+
+//---------------------------------------------------------
+//   Issue #35360: undo of a time signature replacement must
+//   restore the old value, type and custom strings.
+//---------------------------------------------------------
+
+struct TimeSigState {
+    Fraction sig;
+    TimeSigType type;
+    String num;
+    String den;
+};
+
+static TimeSig* timeSigAt(Score* score, const Fraction& tick, staff_idx_t staffIdx)
+{
+    Measure* m = score->tick2measure(tick);
+    if (!m) {
+        return nullptr;
+    }
+    Segment* seg = m->findSegment(SegmentType::TimeSig, tick);
+    return seg ? toTimeSig(seg->element(staffIdx * VOICES)) : nullptr;
+}
+
+static void expectState(const TimeSig* ts, const TimeSigState& s)
+{
+    ASSERT_TRUE(ts);
+    EXPECT_TRUE(ts->sig().identical(s.sig)) << "sig is " << ts->sig().toString().toStdString()
+                                            << ", expected " << s.sig.toString().toStdString();
+    EXPECT_EQ(ts->timeSigType(), s.type);
+    EXPECT_EQ(ts->numeratorString(), s.num);
+    EXPECT_EQ(ts->denominatorString(), s.den);
+}
+
+static void expectStateOnStaves(Score* score, const TimeSigState& s)
+{
+    for (staff_idx_t staffIdx = 0; staffIdx < 2; ++staffIdx) {
+        SCOPED_TRACE("staff " + std::to_string(staffIdx));
+        expectState(timeSigAt(score, Fraction(0, 1), staffIdx), s);
+    }
+}
+
+static TimeSig* makeTimeSig(Score* score, const Fraction& f, TimeSigType t, const String& num = String(), const String& den = String())
+{
+    TimeSig* ts = Factory::createTimeSig(score->dummy());
+    ts->setSig(f, TimeSigType::NORMAL);
+    ts->setNumeratorString(num);
+    ts->setDenominatorString(den);
+    // set the type last, so a symbol type may still carry strings
+    ts->setProperty(Pid::TIMESIG_TYPE, int(t));
+    return ts;
+}
+
+static void replace(Score* score, Measure* m, staff_idx_t staffIdx, TimeSig* ts, bool local = false)
+{
+    score->startCmd(TranslatableString::untranslatable("Engraving time signature tests"));
+    EditTimeSig::addTimeSig(score->transactionManager()->currentOrDummyTransaction(), score, m, staffIdx, ts, local);
+    score->endCmd();
+}
+
+static void undo(Score* score)
+{
+    score->undoRedo(true, nullptr);
+}
+
+static void redo(Score* score)
+{
+    score->undoRedo(false, nullptr);
+}
+
+// Load `file`, check `start`, replace the first measure's time signature with `ts`,
+// then check the state after the drop, after undo and after redo on both staves.
+static void runReplaceCase(const String& file, const TimeSigState& start, const Fraction& f, TimeSigType t,
+                           const String& num, const String& den,
+                           const TimeSigState& afterDrop, const TimeSigState& afterUndo, const TimeSigState& afterRedo)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + file);
+    ASSERT_TRUE(score);
+    {
+        SCOPED_TRACE("start");
+        expectStateOnStaves(score, start);
+    }
+
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, f, t, num, den));
+    {
+        SCOPED_TRACE("after drop");
+        expectStateOnStaves(score, afterDrop);
+    }
+
+    undo(score);
+    {
+        SCOPED_TRACE("after undo");
+        expectStateOnStaves(score, afterUndo);
+    }
+
+    redo(score);
+    {
+        SCOPED_TRACE("after redo");
+        expectStateOnStaves(score, afterRedo);
+    }
+
+    delete score;
+}
+
+static const TimeSigState CUT_2_2 { Fraction(2, 2), TimeSigType::ALLA_BREVE, String(), String() };
+static const TimeSigState COMMON_4_4 { Fraction(4, 4), TimeSigType::FOUR_FOUR, String(), String() };
+static const TimeSigState PLAIN_4_4 { Fraction(4, 4), TimeSigType::NORMAL, String(), String() };
+static const TimeSigState PLAIN_3_4 { Fraction(3, 4), TimeSigType::NORMAL, String(), String() };
+static const TimeSigState PLAIN_6_8 { Fraction(6, 8), TimeSigType::NORMAL, String(), String() };
+static const TimeSigState CUSTOM_3_4 { Fraction(3, 4), TimeSigType::NORMAL, u"129", u"37" };
+static const TimeSigState CUSTOM_4_4 { Fraction(4, 4), TimeSigType::NORMAL, u"129", u"37" };
+
+// T1
+TEST_F(Engraving_TimesigTests, undoEquivalentReplaceRestoresCutTime)
+{
+    runReplaceCase(u"timesig-undo-cut.mscx", CUT_2_2, Fraction(4, 4), TimeSigType::NORMAL, String(), String(),
+                   PLAIN_4_4, CUT_2_2, PLAIN_4_4);
+}
+
+// T2
+TEST_F(Engraving_TimesigTests, undoEquivalentReplaceRestoresCustomText)
+{
+    runReplaceCase(u"timesig-undo-custom34.mscx", CUSTOM_3_4, Fraction(6, 8), TimeSigType::NORMAL, String(), String(),
+                   PLAIN_6_8, CUSTOM_3_4, PLAIN_6_8);
+}
+
+// T3
+TEST_F(Engraving_TimesigTests, undoReplaceCommonWithCutRestoresCommon)
+{
+    runReplaceCase(u"timesig-undo-common.mscx", COMMON_4_4, Fraction(2, 2), TimeSigType::ALLA_BREVE, String(), String(),
+                   CUT_2_2, COMMON_4_4, CUT_2_2);
+}
+
+// T4
+TEST_F(Engraving_TimesigTests, undoReplaceCommonWithPlainSameValue)
+{
+    runReplaceCase(u"timesig-undo-common.mscx", COMMON_4_4, Fraction(4, 4), TimeSigType::NORMAL, String(), String(),
+                   PLAIN_4_4, COMMON_4_4, PLAIN_4_4);
+}
+
+// T5
+TEST_F(Engraving_TimesigTests, undoReplacePlainWithCustomText)
+{
+    const TimeSigState custom68 { Fraction(6, 8), TimeSigType::NORMAL, u"a", u"b" };
+    runReplaceCase(u"timesig-undo-plain34.mscx", PLAIN_3_4, Fraction(6, 8), TimeSigType::NORMAL, u"a", u"b",
+                   custom68, PLAIN_3_4, custom68);
+}
+
+// T6: value change, measures are rewritten
+TEST_F(Engraving_TimesigTests, undoValueChangeRewriteRestoresCustomText)
+{
+    runReplaceCase(u"timesig-undo-custom34.mscx", CUSTOM_3_4, Fraction(4, 4), TimeSigType::NORMAL, String(), String(),
+                   PLAIN_4_4, CUSTOM_3_4, PLAIN_4_4);
+
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-custom34.mscx");
+    ASSERT_TRUE(score);
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, Fraction(4, 4), TimeSigType::NORMAL));
+    EXPECT_EQ(score->firstMeasure()->nextMeasure()->ticks(), Fraction(4, 4));
+    undo(score);
+    EXPECT_EQ(score->firstMeasure()->nextMeasure()->ticks(), Fraction(3, 4));
+    redo(score);
+    EXPECT_EQ(score->firstMeasure()->nextMeasure()->ticks(), Fraction(4, 4));
+    delete score;
+}
+
+// T7: value change on a pickup measure updates the existing time signature in place
+TEST_F(Engraving_TimesigTests, undoPickupValueChangeRestoresCustomText)
+{
+    const TimeSigState plain24 { Fraction(2, 4), TimeSigType::NORMAL, String(), String() };
+    runReplaceCase(u"timesig-undo-pickup-custom34.mscx", CUSTOM_3_4, Fraction(2, 4), TimeSigType::NORMAL, String(), String(),
+                   plain24, CUSTOM_3_4, plain24);
+}
+
+// T8a, T8b: drop in the main score, linked part follows
+static void runLinkedPartCase(const String& file, const TimeSigState& start, const Fraction& f, const TimeSigState& afterDrop)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + file);
+    ASSERT_TRUE(score);
+    Score* part = TestUtils::createPart(score, 0);
+    ASSERT_TRUE(part);
+
+    auto check = [&](const TimeSigState& s) {
+        expectState(timeSigAt(score, Fraction(0, 1), 0), s);
+        SCOPED_TRACE("linked part");
+        expectState(timeSigAt(part, Fraction(0, 1), 0), s);
+    };
+
+    {
+        SCOPED_TRACE("start");
+        check(start);
+    }
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, f, TimeSigType::NORMAL));
+    {
+        SCOPED_TRACE("after drop");
+        check(afterDrop);
+    }
+    undo(score);
+    {
+        SCOPED_TRACE("after undo");
+        check(start);
+    }
+    redo(score);
+    {
+        SCOPED_TRACE("after redo");
+        check(afterDrop);
+    }
+
+    TimeSig* partTs = timeSigAt(part, Fraction(0, 1), 0);
+    ASSERT_TRUE(partTs);
+    EXPECT_TRUE(partTs->getProperty(Pid::APPEARANCE_LINKED_TO_MASTER).toBool());
+
+    delete score;
+}
+
+TEST_F(Engraving_TimesigTests, undoEquivalentReplaceInLinkedPartCut)
+{
+    runLinkedPartCase(u"timesig-undo-cut.mscx", CUT_2_2, Fraction(4, 4), PLAIN_4_4);
+}
+
+TEST_F(Engraving_TimesigTests, undoEquivalentReplaceInLinkedPartCustom)
+{
+    runLinkedPartCase(u"timesig-undo-custom34.mscx", CUSTOM_3_4, Fraction(6, 8), PLAIN_6_8);
+}
+
+static void logState(const char* label, const TimeSig* ts)
+{
+    if (!ts) {
+        std::cout << "[record] " << label << ": no time signature\n";
+        return;
+    }
+    std::cout << "[record] " << label << ": " << ts->sig().toString().toStdString()
+              << " type " << int(ts->timeSigType())
+              << " \"" << ts->numeratorString().toStdString() << "\"/\"" << ts->denominatorString().toStdString() << "\"\n";
+}
+
+// T8c (record-only): drop made inside the linked part
+TEST_F(Engraving_TimesigTests, replaceInLinkedPartRecord)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-cut.mscx");
+    ASSERT_TRUE(score);
+    Score* part = TestUtils::createPart(score, 0);
+    ASSERT_TRUE(part);
+
+    auto record = [&](const char* step) {
+        std::cout << "[record] T8c " << step << "\n";
+        logState("  main", timeSigAt(score, Fraction(0, 1), 0));
+        logState("  part", timeSigAt(part, Fraction(0, 1), 0));
+    };
+
+    record("start");
+    replace(part, part->firstMeasure(), 0, makeTimeSig(part, Fraction(4, 4), TimeSigType::NORMAL));
+    record("after drop");
+    undo(score);
+    record("after undo");
+    redo(score);
+    record("after redo");
+
+    delete score;
+}
+
+// T9: local time signature change on staff 0 only
+TEST_F(Engraving_TimesigTests, undoLocalReplaceOnlyAffectsOneStaff)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-cut.mscx");
+    ASSERT_TRUE(score);
+
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, Fraction(4, 4), TimeSigType::NORMAL), true);
+    {
+        SCOPED_TRACE("after drop");
+        expectState(timeSigAt(score, Fraction(0, 1), 0), PLAIN_4_4);
+        expectState(timeSigAt(score, Fraction(0, 1), 1), CUT_2_2);
+    }
+    undo(score);
+    {
+        SCOPED_TRACE("after undo");
+        expectState(timeSigAt(score, Fraction(0, 1), 0), CUT_2_2);
+        expectState(timeSigAt(score, Fraction(0, 1), 1), CUT_2_2);
+    }
+    redo(score);
+    {
+        SCOPED_TRACE("after redo");
+        expectState(timeSigAt(score, Fraction(0, 1), 0), PLAIN_4_4);
+        expectState(timeSigAt(score, Fraction(0, 1), 1), CUT_2_2);
+    }
+
+    delete score;
+}
+
+// T10
+TEST_F(Engraving_TimesigTests, undoEquivalentReplacePlainKeepsExactValue)
+{
+    runReplaceCase(u"timesig-undo-plain34.mscx", PLAIN_3_4, Fraction(6, 8), TimeSigType::NORMAL, String(), String(),
+                   PLAIN_6_8, PLAIN_3_4, PLAIN_6_8);
+}
+
+// T11: each setProperty call changes one field
+TEST_F(Engraving_TimesigTests, setPropertyChangesOneFieldOnly)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-plain34.mscx");
+    ASSERT_TRUE(score);
+
+    {
+        TimeSig* ts = makeTimeSig(score, Fraction(2, 2), TimeSigType::ALLA_BREVE);
+        ts->setProperty(Pid::TIMESIG, Fraction(4, 4));
+        EXPECT_TRUE(ts->sig().identical(Fraction(4, 4)));
+        EXPECT_EQ(ts->timeSigType(), TimeSigType::ALLA_BREVE);
+        delete ts;
+    }
+    {
+        TimeSig* ts = makeTimeSig(score, Fraction(3, 4), TimeSigType::NORMAL, u"x", u"y");
+        ts->setProperty(Pid::TIMESIG, Fraction(6, 8));
+        EXPECT_EQ(ts->numeratorString(), u"x");
+        EXPECT_EQ(ts->denominatorString(), u"y");
+        delete ts;
+    }
+    {
+        TimeSig* ts = makeTimeSig(score, Fraction(4, 4), TimeSigType::NORMAL);
+        ts->setLargeParentheses(true);
+        ts->setProperty(Pid::TIMESIG, Fraction(3, 4));
+        EXPECT_FALSE(ts->largeParentheses());
+        delete ts;
+    }
+    {
+        TimeSig* ts = makeTimeSig(score, Fraction(4, 4), TimeSigType::FOUR_FOUR);
+        ts->setProperty(Pid::NUMERATOR_STRING, String(u"x"));
+        ts->setProperty(Pid::DENOMINATOR_STRING, String(u"y"));
+        EXPECT_EQ(ts->numeratorString(), u"x");
+        EXPECT_EQ(ts->denominatorString(), u"y");
+        delete ts;
+    }
+    {
+        // setSig() still resets the whole appearance
+        TimeSig* ts = makeTimeSig(score, Fraction(2, 2), TimeSigType::ALLA_BREVE, u"x", u"y");
+        ts->setSig(Fraction(3, 4));
+        EXPECT_EQ(ts->timeSigType(), TimeSigType::NORMAL);
+        EXPECT_TRUE(ts->numeratorString().isEmpty());
+        EXPECT_TRUE(ts->denominatorString().isEmpty());
+        delete ts;
+    }
+
+    delete score;
+}
+
+// T12: needs string writes that do not depend on the type
+TEST_F(Engraving_TimesigTests, undoReplaceCustomWithCommonTime)
+{
+    runReplaceCase(u"timesig-undo-custom44.mscx", CUSTOM_4_4, Fraction(4, 4), TimeSigType::FOUR_FOUR, String(), String(),
+                   COMMON_4_4, CUSTOM_4_4, COMMON_4_4);
+}
+
+// T13
+TEST_F(Engraving_TimesigTests, undoReplaceCommonWithCustomText)
+{
+    const TimeSigState customAB { Fraction(4, 4), TimeSigType::NORMAL, u"a", u"b" };
+    runReplaceCase(u"timesig-undo-common.mscx", COMMON_4_4, Fraction(4, 4), TimeSigType::NORMAL, u"a", u"b",
+                   customAB, COMMON_4_4, customAB);
+}
+
+// T14
+TEST_F(Engraving_TimesigTests, replaceClearsLargeParentheses)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-plain34.mscx");
+    ASSERT_TRUE(score);
+    for (staff_idx_t staffIdx = 0; staffIdx < 2; ++staffIdx) {
+        TimeSig* ts = timeSigAt(score, Fraction(0, 1), staffIdx);
+        ASSERT_TRUE(ts);
+        ts->setLargeParentheses(true);
+    }
+
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, Fraction(6, 8), TimeSigType::NORMAL));
+    for (staff_idx_t staffIdx = 0; staffIdx < 2; ++staffIdx) {
+        TimeSig* ts = timeSigAt(score, Fraction(0, 1), staffIdx);
+        ASSERT_TRUE(ts);
+        EXPECT_FALSE(ts->largeParentheses());
+    }
+
+    delete score;
+}
+
+// T15: a dropped symbol-type signature that still carries strings
+TEST_F(Engraving_TimesigTests, replaceWithSymbolDropsLeftoverStrings)
+{
+    runReplaceCase(u"timesig-undo-cut.mscx", CUT_2_2, Fraction(4, 4), TimeSigType::FOUR_FOUR, u"x", u"y",
+                   COMMON_4_4, CUT_2_2, COMMON_4_4);
+}
+
+// T16: the real drop path
+TEST_F(Engraving_TimesigTests, dropPathUndoRestoresCutTime)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-cut.mscx");
+    ASSERT_TRUE(score);
+    TimeSig* ots = timeSigAt(score, Fraction(0, 1), 0);
+    ASSERT_TRUE(ots);
+
+    EditData ed(0);
+    ed.dropElement = makeTimeSig(score, Fraction(4, 4), TimeSigType::NORMAL);
+    ed.track = 0;
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Timesig tests"), [&](Transaction& tx) {
+        ots->drop(tx, ed);
+    });
+    {
+        SCOPED_TRACE("after drop");
+        expectStateOnStaves(score, PLAIN_4_4);
+    }
+    undo(score);
+    {
+        SCOPED_TRACE("after undo");
+        expectStateOnStaves(score, CUT_2_2);
+    }
+    redo(score);
+    {
+        SCOPED_TRACE("after redo");
+        expectStateOnStaves(score, PLAIN_4_4);
+    }
+
+    delete score;
+}
+
+// T16b (record-only): drop on an end-of-measure time signature
+TEST_F(Engraving_TimesigTests, dropOnEndOfMeasureTimeSigRecord)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"endOfMeasureChange.mscz");
+    ASSERT_TRUE(score);
+
+    TimeSig* eom = nullptr;
+    Measure* before = nullptr;
+    for (Measure* m = score->firstMeasure(); m && !eom; m = m->nextMeasure()) {
+        Measure* next = m->nextMeasure();
+        if (!next || next->timesig() != Fraction(3, 4)) {
+            continue;
+        }
+        for (SegmentType st : { SegmentType::TimeSig, SegmentType::TimeSigAnnounce }) {
+            Segment* seg = m->findSegmentR(st, m->ticks());
+            if (seg && seg->element(0)) {
+                eom = toTimeSig(seg->element(0));
+                before = m;
+                std::cout << "[record] T16b end-of-measure segment type: "
+                          << (st == SegmentType::TimeSig ? "TimeSig" : "TimeSigAnnounce") << "\n";
+                break;
+            }
+        }
+    }
+    if (!eom) {
+        std::cout << "[record] T16b no end-of-measure time signature found\n";
+        delete score;
+        return;
+    }
+
+    eom->setNumeratorString(u"129");
+    eom->setDenominatorString(u"37");
+
+    auto record = [&](const char* step) {
+        std::cout << "[record] T16b " << step << ", next measure timesig "
+                  << before->nextMeasure()->timesig().toString().toStdString() << "\n";
+        logState("  end-of-measure", eom);
+    };
+
+    record("start");
+    EditData ed(0);
+    ed.dropElement = makeTimeSig(score, Fraction(6, 8), TimeSigType::NORMAL);
+    ed.track = 0;
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Timesig tests"), [&](Transaction& tx) {
+        eom->drop(tx, ed);
+    });
+    record("after drop");
+    undo(score);
+    record("after undo");
+    redo(score);
+    record("after redo");
+
+    delete score;
+}
+
+// T17
+static void runUndoRedoUndo(const String& file, const TimeSigState& start, const Fraction& f)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + file);
+    ASSERT_TRUE(score);
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, f, TimeSigType::NORMAL));
+    undo(score);
+    redo(score);
+    undo(score);
+    expectStateOnStaves(score, start);
+    delete score;
+}
+
+TEST_F(Engraving_TimesigTests, undoRedoUndoCycleCut)
+{
+    runUndoRedoUndo(u"timesig-undo-cut.mscx", CUT_2_2, Fraction(4, 4));
+}
+
+TEST_F(Engraving_TimesigTests, undoRedoUndoCycleCustom)
+{
+    runUndoRedoUndo(u"timesig-undo-custom34.mscx", CUSTOM_3_4, Fraction(6, 8));
+}
+
+// T18: replace then undo gives back the same saved file
+TEST_F(Engraving_TimesigTests, replaceThenUndoRoundTripsFile)
+{
+    MasterScore* score = ScoreRW::readScore(TIMESIG_DATA_DIR + u"timesig-undo-custom34.mscx");
+    ASSERT_TRUE(score);
+    ASSERT_TRUE(ScoreRW::saveScore(score, u"timesig-undo-rt-before.mscx"));
+
+    replace(score, score->firstMeasure(), 0, makeTimeSig(score, Fraction(6, 8), TimeSigType::NORMAL));
+    undo(score);
+
+    ASSERT_TRUE(ScoreRW::saveScore(score, u"timesig-undo-rt-after.mscx"));
+    EXPECT_TRUE(ScoreComp::compareFiles(u"timesig-undo-rt-before.mscx", u"timesig-undo-rt-after.mscx"));
+
+    delete score;
 }
